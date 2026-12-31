@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SSH Tunnel Manager</title>
+<style>
+:root{font-family:Inter,system-ui,Arial;color:#e8edf5;background:#0c1220}*{box-sizing:border-box}
+body{margin:0}.shell{max-width:1120px;margin:40px auto;padding:0 22px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px}
+h1{font-size:27px;margin:0 0 6px}.muted{color:#91a0b5;font-size:14px}.pill{border:1px solid #285d48;color:#72d6a3;background:#10291f;border-radius:30px;padding:7px 12px;font-size:12px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:26px 0}.stat,.panel,.item{background:#141d2e;border:1px solid #26344b;border-radius:13px;padding:18px}.num{font-size:27px;font-weight:700}.stat small{display:block;color:#91a0b5;margin-top:5px}
+.toolbar{display:flex;justify-content:space-between;align-items:center;margin:25px 0 14px;gap:10px}button{border:0;border-radius:8px;padding:10px 14px;background:#4c83f5;color:white;font-weight:600;cursor:pointer}button.secondary{background:#26364f;color:#dce6f5}button.danger{background:#6d2d3b}button:disabled{opacity:.5;cursor:wait}
+.list{display:grid;gap:12px}.item{display:flex;align-items:center;justify-content:space-between;gap:16px}.item h3{margin:0 0 7px;font-size:16px}.actions{display:flex;gap:8px;flex-wrap:wrap}.state{font-size:12px;border-radius:20px;padding:5px 9px;background:#26364f;color:#b9c8dc}.state.active{background:#123b2a;color:#78dca8}.state.error{background:#4b2028;color:#ff9aa7}
+dialog{border:1px solid #34445e;border-radius:14px;background:#141d2e;color:#e8edf5;width:min(650px,calc(100% - 24px));padding:24px}dialog::backdrop{background:#000a}form .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}label{display:block;color:#aebbd0;font-size:12px;margin:10px 0 5px}input{width:100%;padding:11px;border-radius:7px;border:1px solid #35445c;background:#0c1423;color:white} .wide{grid-column:1/-1}.formactions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+@media(max-width:650px){.stats{grid-template-columns:1fr 1fr}.item{align-items:flex-start;flex-direction:column}.top{align-items:flex-start;flex-direction:column}form .grid{grid-template-columns:1fr}.wide{grid-column:auto}}
+</style></head>
+<body><main class="shell">
+<div class="top"><div><h1>SSH Tunnel Manager</h1><div class="muted">Manage multiple local port-forwarding tunnels</div></div><span class="pill">● Manager running</span></div>
+<section class="stats"><div class="stat"><div class="num" id="active">0</div><small>Active tunnels</small></div><div class="stat"><div class="num" id="total">0</div><small>Saved connections</small></div><div class="stat"><div class="num" id="errors">0</div><small>Errors</small></div></section>
+<div class="toolbar"><div><b>Connections</b><div class="muted">Saved locally on this machine</div></div><button onclick="openForm()">＋ Add connection</button></div>
+<div class="list" id="list"></div>
+</main>
+<dialog id="editor"><form id="form" method="dialog"><h2 id="formTitle">Add connection</h2><input type="hidden" id="id">
+<div class="grid">
+<div class="wide"><label>Connection name</label><input id="name" required placeholder="Production PostgreSQL"></div>
+<div><label>SSH host</label><input id="sshHost" required placeholder="bastion.example.com"></div><div><label>SSH port</label><input id="sshPort" type="number" value="22" required></div>
+<div><label>SSH username</label><input id="sshUser" required placeholder="ubuntu"></div><div><label>Private key file path</label><input id="privateKeyPath" required placeholder="/home/user/.ssh/id_ed25519"></div>
+<div class="wide"><label>Known hosts file path</label><input id="knownHostsPath" required placeholder="/home/user/.ssh/known_hosts"></div>
+<div><label>Local bind address</label><input id="localAddress" value="127.0.0.1" required></div><div><label>Local port</label><input id="localPort" type="number" required placeholder="5433"></div>
+<div><label>Remote destination host</label><input id="remoteHost" value="127.0.0.1" required></div><div><label>Remote destination port</label><input id="remotePort" type="number" required placeholder="5432"></div>
+</div><div class="formactions"><button type="button" class="secondary" onclick="editor.close()">Cancel</button><button type="submit">Save connection</button></div></form></dialog>
+<script>
+const $=id=>document.getElementById(id), editor=$('editor');
+let rows=[];
+async function api(path,opts={}){let r=await fetch('/api/connections'+path,{headers:{'Content-Type':'application/json'},...opts});if(!r.ok)throw new Error(await r.text());return r.status===204?null:r.json()}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function refresh(){try{rows=await api('');$('total').textContent=rows.length;$('active').textContent=rows.filter(x=>x.status.state==='active').length;$('errors').textContent=rows.filter(x=>x.status.state==='error').length;
+$('list').innerHTML=rows.map(x=>{let c=x.config,s=x.status;return `<article class="item"><div><h3>${esc(c.name)} <span class="state ${esc(s.state)}">${esc(s.state)}</span></h3><div class="muted">${esc(c.localAddress)}:${c.localPort} → ${esc(c.remoteHost)}:${c.remotePort} via ${esc(c.sshUser)}@${esc(c.sshHost)}:${c.sshPort}</div>${s.error?`<div class="muted" style="color:#ff9aa7;margin-top:6px">${esc(s.error)}</div>`:''}</div><div class="actions"><button class="${s.state==='active'?'danger':'secondary'}" onclick="toggle('${c.id}','${s.state}')">${s.state==='active'?'Deactivate':'Activate'}</button><button class="secondary" onclick="test('${c.id}')">Test SSH</button><button class="secondary" onclick="edit('${c.id}')">Edit</button><button class="secondary" onclick="removeConn('${c.id}')">Delete</button></div></article>`}).join('')||'<div class="panel muted">No connections yet. Add your first SSH tunnel.</div>';
+}catch(e){console.error(e)}}
+function openForm(c={}){$('form').reset();$('id').value=c.id||'';$('formTitle').textContent=c.id?'Edit connection':'Add connection';for(let k of ['name','sshHost','sshPort','sshUser','privateKeyPath','knownHostsPath','localAddress','localPort','remoteHost','remotePort'])if(c[k]!==undefined)$(k).value=c[k];editor.showModal()}
+function edit(id){let x=rows.find(x=>x.config.id===id);if(x)openForm(x.config)}
+$('form').addEventListener('submit',async e=>{e.preventDefault();let c={};for(let k of ['name','sshHost','sshUser','privateKeyPath','knownHostsPath','localAddress','remoteHost'])c[k]=$(k).value.trim();for(let k of ['sshPort','localPort','remotePort'])c[k]=Number($(k).value);let id=$('id').value;try{await api(id?'/'+id:'',{method:id?'PUT':'POST',body:JSON.stringify(c)});editor.close();refresh()}catch(e){alert(e.message)}});
+async function toggle(id,state){try{await api('/'+id+'/'+(state==='active'?'stop':'start'),{method:'POST'});refresh()}catch(e){alert(e.message);refresh()}}
+async function test(id){try{await api('/'+id+'/test',{method:'POST'});alert('SSH authentication and host verification succeeded.')}catch(e){alert(e.message)}}
+async function removeConn(id){if(!confirm('Delete this saved connection? An active tunnel will be stopped.'))return;try{await api('/'+id,{method:'DELETE'});refresh()}catch(e){alert(e.message)}}
+refresh();setInterval(refresh,5000);
+</script></body></html>
